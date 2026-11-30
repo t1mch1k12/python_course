@@ -11,13 +11,19 @@ bp = Blueprint('blog', __name__)
 
 @bp.route('/')
 def index():
+    q = request.args.get('q', '').strip()
+    sort = request.args.get('sort', 'new')
+    order = 'ASC' if sort == 'old' else 'DESC'
     db = get_db()
     posts = db.execute(
-        'SELECT p.id, title, body, created, author_id, username'
+        'SELECT p.id, title, body, created, author_id, username, tags,'
+        ' (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count'
         ' FROM post p JOIN user u ON p.author_id = u.id'
-        ' ORDER BY created DESC'
+        ' WHERE title LIKE ?'
+        f' ORDER BY created {order}, p.id {order}',
+        (f'%{q}%',)
     ).fetchall()
-    return render_template('blog/index.html', posts=posts)
+    return render_template('blog/index.html', posts=posts, q=q, sort=sort)
 
 @bp.route('/create', methods=('GET', 'POST'))
 @login_required
@@ -25,6 +31,9 @@ def create():
     if request.method == 'POST':
         title = request.form['title']
         body = request.form['body']
+        tags = ','.join(
+        t.strip() for t in request.form.get('tags', '').split(',') if t.strip()
+        )
         error = None
 
         if not title:
@@ -38,7 +47,7 @@ def create():
                 db.execute(
                     'INSERT INTO post (title, body, author_id)'
                     ' VALUES (?, ?, ?)',
-                    (title, body, g.user['id'])
+                    (title, body, tags, g.user['id'])
                 )
                 db.commit()
             except sqlite3.Error:
@@ -95,6 +104,37 @@ def update(id):
 def delete(id):
     get_post(id)
     db = get_db()
+    db.execute('DELETE FROM likes WHERE post_id = ?', (id,))
     db.execute('DELETE FROM post WHERE id = ?', (id,))
     db.commit()
     return redirect(url_for('blog.index'))
+
+@bp.route('/like/<int:id>', methods=('POST',))
+@login_required
+def like(id):
+    get_post(id, check_author=False)
+    db = get_db()
+    db.execute(
+        'INSERT OR IGNORE INTO likes (post_id, user_id) VALUES (?, ?)',
+        (id, g.user['id'])
+    )
+    db.commit()
+    return redirect(request.referrer or url_for('blog.index'))
+
+@bp.route('/user/<username>')
+def user(username):
+    db = get_db()
+    author = db.execute(
+        'SELECT id, username FROM user WHERE username = ?', (username,)
+    ).fetchone()
+    if author is None:
+        abort(404, f"User {username} doesn't exist.")
+    posts = db.execute(
+        'SELECT p.id, title, body, created, author_id, username, tags,'
+        ' (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count'
+        ' FROM post p JOIN user u ON p.author_id = u.id'
+        ' WHERE author_id = ?'
+        ' ORDER BY created DESC',
+        (author['id'],)
+    ).fetchall()
+    return render_template('blog/index.html', posts=posts, profile=author['username'])
