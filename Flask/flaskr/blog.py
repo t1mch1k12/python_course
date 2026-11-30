@@ -1,3 +1,4 @@
+import sqlite3
 from flask import (
     Blueprint, flash, g, redirect, render_template, request, url_for
 )
@@ -29,18 +30,21 @@ def create():
         if not title:
             error = 'Title is required.'
 
-        if error is not None:
-            flash(error)
+               if error is not None:
+            flash(error, 'error')
         else:
             db = get_db()
-            db.execute(
-                'INSERT INTO post (title, body, author_id)'
-                ' VALUES (?, ?, ?)',
-                (title, body, g.user['id'])
-            )
-            db.commit()
+            try:
+                db.execute(
+                    'INSERT INTO post (title, body, author_id)'
+                    ' VALUES (?, ?, ?)',
+                    (title, body, g.user['id'])
+                )
+                db.commit()
+            except sqlite3.Error:
+                flash('Не удалось сохранить пост', 'error')
+                return redirect(url_for('blog.create'))
             return redirect(url_for('blog.index'))
-
     return render_template('blog/create.html')
 
 def get_post(id, check_author=True):
