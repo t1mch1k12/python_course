@@ -8,6 +8,7 @@
 {% endblock %}
 
 {% block content %}
+  <p class="count">Всего постов: {{ posts|length }}</p>
   {% for post in posts %}
     <article class="post">
       <header>
