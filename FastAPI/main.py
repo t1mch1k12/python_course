@@ -59,11 +59,13 @@ def find_item(item_id: int) -> Item:
 
 @app.get("/", response_class=HTMLResponse)
 def read_root(request: Request):
+    redis_service.add_visit()
     images = sorted(p.name for p in UPLOAD_DIR.iterdir() if p.suffix in (".png", ".jpg"))
     return templates.TemplateResponse(request, "index.html", {
         "user": user,
         "images": images,
         "redis_ok": redis_service.is_available(),
+        "visits": redis_service.get_visits(),
     })
 
 
