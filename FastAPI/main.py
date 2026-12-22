@@ -9,7 +9,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from redis import RedisError
 
 from src.services.redis_db import RedisService
 
@@ -18,13 +17,14 @@ UPLOAD_DIR = BASE_DIR / "static" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
+redis_service = RedisService()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    try:
-        RedisService().get_redis_client()
-    except RedisError:
-        print("Redis не работает, приложение запущено без него")
+    print("Redis подключён" if redis_service.is_available() else "Redis недоступен")
     yield
+    redis_service.connect.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -58,9 +58,13 @@ def find_item(item_id: int) -> Item:
 
 
 @app.get("/", response_class=HTMLResponse)
-async def read_root(request: Request):
+def read_root(request: Request):
     images = sorted(p.name for p in UPLOAD_DIR.iterdir() if p.suffix in (".png", ".jpg"))
-    return templates.TemplateResponse(request, "index.html", {"user": user, "images": images})
+    return templates.TemplateResponse(request, "index.html", {
+        "user": user,
+        "images": images,
+        "redis_ok": redis_service.is_available(),
+    })
 
 
 # CREATE
