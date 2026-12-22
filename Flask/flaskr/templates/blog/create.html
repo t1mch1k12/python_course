@@ -8,8 +8,16 @@
   <form method="post">
     <label for="title">Title</label>
     <input name="title" id="title" value="{{ request.form['title'] }}" required>
-    <label for="tags">Теги</label>
-    <input name="tags" id="tags" placeholder="python, flask" value="{{ request.form['tags'] }}">
+    <fieldset class="tag-list">
+      <legend>Теги</legend>
+      {% for tag in tags %}
+        <label>
+          <input type="checkbox" name="tags" value="{{ tag['id'] }}"
+            {% if tag['id']|string in request.form.getlist('tags') %}checked{% endif %}>
+          {{ tag['name'] }}
+        </label>
+      {% endfor %}
+    </fieldset>
     <label for="body">Body</label>
     <textarea name="body" id="body">{{ request.form['body'] }}</textarea>
     <input type="submit" value="Save">
