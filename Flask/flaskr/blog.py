@@ -16,7 +16,9 @@ def index():
     order = 'ASC' if sort == 'old' else 'DESC'
     db = get_db()
     posts = db.execute(
-        'SELECT p.id, title, body, created, author_id, username, tags,'
+        'SELECT p.id, title, body, created, author_id, username,'
+        ' (SELECT GROUP_CONCAT(t.name) FROM post_tags pt'
+        ' JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id) AS tags,'
         ' (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count'
         ' FROM post p JOIN user u ON p.author_id = u.id'
         ' WHERE title LIKE ?'
@@ -28,33 +30,42 @@ def index():
 @bp.route('/create', methods=('GET', 'POST'))
 @login_required
 def create():
+    db = get_db()
+    tags = db.execute('SELECT id, name FROM tags ORDER BY name').fetchall()
+
     if request.method == 'POST':
         title = request.form['title']
         body = request.form['body']
-        tags = ','.join(
-        t.strip() for t in request.form.get('tags', '').split(',') if t.strip()
-        )
+        tag_ids = request.form.getlist('tags')
         error = None
 
         if not title:
             error = 'Title is required.'
 
-               if error is not None:
+        if error is not None:
             flash(error, 'error')
         else:
-            db = get_db()
             try:
-                db.execute(
+                cursor = db.execute(
                     'INSERT INTO post (title, body, author_id)'
                     ' VALUES (?, ?, ?)',
-                    (title, body, tags, g.user['id'])
+                    (title, body, g.user['id'])
                 )
+                # берём только те теги, которые уже есть в базе
+                for tag in tags:
+                    if str(tag['id']) in tag_ids:
+                        db.execute(
+                            'INSERT INTO post_tags (post_id, tag_id) VALUES (?, ?)',
+                            (cursor.lastrowid, tag['id'])
+                        )
                 db.commit()
             except sqlite3.Error:
+                db.rollback()
                 flash('Не удалось сохранить пост', 'error')
-                return redirect(url_for('blog.create'))
-            return redirect(url_for('blog.index'))
-    return render_template('blog/create.html')
+            else:
+                return redirect(url_for('blog.index'))
+
+    return render_template('blog/create.html', tags=tags)
 
 def get_post(id, check_author=True):
     post = get_db().execute(
@@ -105,6 +116,7 @@ def delete(id):
     get_post(id)
     db = get_db()
     db.execute('DELETE FROM likes WHERE post_id = ?', (id,))
+    db.execute('DELETE FROM post_tags WHERE post_id = ?', (id,))
     db.execute('DELETE FROM post WHERE id = ?', (id,))
     db.commit()
     return redirect(url_for('blog.index'))
@@ -130,7 +142,9 @@ def user(username):
     if author is None:
         abort(404, f"User {username} doesn't exist.")
     posts = db.execute(
-        'SELECT p.id, title, body, created, author_id, username, tags,'
+        'SELECT p.id, title, body, created, author_id, username,'
+        ' (SELECT GROUP_CONCAT(t.name) FROM post_tags pt'
+        ' JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id) AS tags,'
         ' (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count'
         ' FROM post p JOIN user u ON p.author_id = u.id'
         ' WHERE author_id = ?'
