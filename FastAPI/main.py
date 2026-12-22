@@ -33,58 +33,75 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
 class Item(BaseModel):
+    id: int | None = None  # назначается сервером
     name: str
     price: float
 
 
+class User(BaseModel):
+    name: str
+    items: list[Item] = []
+
+
 # Временное хранилище в памяти
-items: dict[int, Item] = {}
+user = User(
+    name="Alex",
+    items=[Item(id=1, name="Ноутбук", price=900), Item(id=2, name="Мышь", price=25)],
+)
 
 
-def check_item(item_id: int):
-    if item_id not in items:
-        raise HTTPException(status_code=404, detail="Item not found")
+def find_item(item_id: int) -> Item:
+    for item in user.items:
+        if item.id == item_id:
+            return item
+    raise HTTPException(status_code=404, detail="Item not found")
 
 
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
     images = sorted(p.name for p in UPLOAD_DIR.iterdir() if p.suffix in (".png", ".jpg"))
-    return templates.TemplateResponse(request, "index.html", {"items": items, "images": images})
+    return templates.TemplateResponse(request, "index.html", {"user": user, "images": images})
 
 
 # CREATE
 @app.post("/items/", status_code=201)
 async def create_item(item: Item):
-    item_id = max(items, default=0) + 1
-    items[item_id] = item
-    return {"id": item_id, "item": item}
+    item.id = max((i.id for i in user.items), default=0) + 1
+    user.items.append(item)
+    return item
 
 
 # READ
 @app.get("/items/")
 async def read_items():
-    return items
+    return user.items
 
 
 @app.get("/items/{item_id}")
 async def read_item(item_id: int):
-    check_item(item_id)
-    return items[item_id]
+    return find_item(item_id)
 
 
 # UPDATE
 @app.put("/items/{item_id}")
 async def update_item(item_id: int, item: Item):
-    check_item(item_id)
-    items[item_id] = item
-    return {"message": "Item updated", "item": item}
+    old = find_item(item_id)
+    old.name, old.price = item.name, item.price
+    return old
 
 
 # DELETE
 @app.delete("/items/{item_id}")
 async def delete_item(item_id: int):
-    check_item(item_id)
-    return {"message": "Item deleted", "item": items.pop(item_id)}
+    item = find_item(item_id)
+    user.items.remove(item)
+    return {"message": "Item deleted", "item": item}
+
+
+# USER
+@app.get("/user/", response_model=User)
+async def read_user():
+    return user
 
 
 # UPLOAD
