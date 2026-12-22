@@ -1,89 +1,111 @@
-from typing import List, Annotated
-from pydantic import BaseModel
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, List
+from uuid import uuid4
+
 import uvicorn
-from fastapi import FastAPI, Request, UploadFile, File
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+from redis import RedisError
+
 from src.services.redis_db import RedisService
 
-app = FastAPI()
+BASE_DIR = Path(__file__).parent
+UPLOAD_DIR = BASE_DIR / "static" / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-# Define Item model
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        RedisService().get_redis_client()
+    except RedisError:
+        print("Redis не работает, приложение запущено без него")
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+
 class Item(BaseModel):
     name: str
     price: float
 
-class User(BaseModel):
-    name: str
-    items: dict[str, Item]
 
-# Temporary in-memory storage
-items = {}
-
-user = User(name="Base", items={})
-
-app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
-
-redis_cli = None
-
-@app.on_event('startup')
-async def startup():
-    global redis_cli
-    redis_cli = RedisService()
-    redis_cli.get_redis_client()
-    return redis_cli
+# Временное хранилище в памяти
+items: dict[int, Item] = {}
 
 
-@app.post("/items/")
-async def create_item(item: Item):
-    global redis_cli
-    redis_cli.set_redis_key('1',100)
-    print(redis_cli.get_redis_key('1'))
-    item_id = len(items) + 1
-    user.items[item_id] = item
-    return {"id": item_id, "item": item}
-
-@app.post("/upload/")
-async def upload_files(files: Annotated[List[UploadFile], File(description="Upload multiple files")]):
-    results = []
-    for file in files:
-        content = await file.read()
-        with open(file.filename, "wb") as f:
-            f.write(content)
-        results.append({"filename": file.filename, "size": len(content)})
-    return {"message": "Files uploaded successfully", "files": results}
-
-
-
+def check_item(item_id: int):
+    if item_id not in items:
+        raise HTTPException(status_code=404, detail="Item not found")
 
 
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
-    message = f"hello {user.name}"
-    return templates.TemplateResponse(request, "index.html", {"message": message, "user_items": user.items})
+    images = sorted(p.name for p in UPLOAD_DIR.iterdir() if p.suffix in (".png", ".jpg"))
+    return templates.TemplateResponse(request, "index.html", {"items": items, "images": images})
+
+
+# CREATE
+@app.post("/items/", status_code=201)
+async def create_item(item: Item):
+    item_id = max(items, default=0) + 1
+    items[item_id] = item
+    return {"id": item_id, "item": item}
+
 
 # READ
+@app.get("/items/")
+async def read_items():
+    return items
+
+
 @app.get("/items/{item_id}")
 async def read_item(item_id: int):
-    return user.items.get(item_id, {"error": "Item not found"})
+    check_item(item_id)
+    return items[item_id]
+
 
 # UPDATE
 @app.put("/items/{item_id}")
 async def update_item(item_id: int, item: Item):
-    if item_id in user.items:
-        user.items[item_id] = item
-        return {"message": "Item updated", "item": item}
-    return {"error": "Item not found"}
+    check_item(item_id)
+    items[item_id] = item
+    return {"message": "Item updated", "item": item}
+
 
 # DELETE
 @app.delete("/items/{item_id}")
 async def delete_item(item_id: int):
-    if item_id in user.items:
-        deleted_item = user.items.pop(item_id)
-        return {"message": "Item deleted", "item": deleted_item}
-    return {"error": "Item not found"}
+    check_item(item_id)
+    return {"message": "Item deleted", "item": items.pop(item_id)}
+
+
+# UPLOAD
+@app.post("/upload/")
+async def upload_files(files: Annotated[List[UploadFile], File()]):
+    checked = []
+    for file in files:
+        content = await file.read()
+        # Проверяем содержимое файла, а не только расширение
+        if content.startswith(b"\x89PNG\r\n\x1a\n"):
+            ext = ".png"
+        elif content.startswith(b"\xff\xd8\xff"):
+            ext = ".jpg"
+        else:
+            raise HTTPException(status_code=400, detail="Можно загружать только PNG и JPG")
+        checked.append((ext, content))
+
+    for ext, content in checked:
+        (UPLOAD_DIR / f"{uuid4().hex}{ext}").write_bytes(content)
+
+    return RedirectResponse("/", status_code=303)
 
 
 if __name__ == "__main__":
