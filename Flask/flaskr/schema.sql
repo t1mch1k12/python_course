@@ -1,6 +1,8 @@
-DROP TABLE IF EXISTS user;
-DROP TABLE IF EXISTS post;
+DROP TABLE IF EXISTS post_tags;
+DROP TABLE IF EXISTS tags;
 DROP TABLE IF EXISTS likes;
+DROP TABLE IF EXISTS post;
+DROP TABLE IF EXISTS user;
 
 CREATE TABLE user (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -15,9 +17,6 @@ CREATE TABLE post (
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   FOREIGN KEY (author_id) REFERENCES user (id)
-  body TEXT NOT NULL,
-  tags TEXT NOT NULL DEFAULT '',
-  FOREIGN KEY (author_id) REFERENCES user (id)
 );
 
 CREATE TABLE likes (
@@ -27,3 +26,19 @@ CREATE TABLE likes (
   FOREIGN KEY (post_id) REFERENCES post (id),
   FOREIGN KEY (user_id) REFERENCES user (id)
 );
+
+CREATE TABLE tags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE NOT NULL
+);
+
+CREATE TABLE post_tags (
+  post_id INTEGER NOT NULL,
+  tag_id INTEGER NOT NULL,
+  PRIMARY KEY (post_id, tag_id),
+  FOREIGN KEY (post_id) REFERENCES post (id),
+  FOREIGN KEY (tag_id) REFERENCES tags (id)
+);
+
+INSERT INTO tags (name) VALUES
+  ('python'), ('flask'), ('sqlite'), ('html'), ('учёба');
