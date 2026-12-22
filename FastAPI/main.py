@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request, UploadFile, File
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from src.services.redis_db import RedisService
 
 app = FastAPI()
 
@@ -15,16 +16,32 @@ class Item(BaseModel):
 
 class User(BaseModel):
     name: str
-    items: dict[int, Item]
+    items: dict[str, Item]
+
+# Temporary in-memory storage
+items = {}
 
 user = User(name="Base", items={})
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
+redis_cli = None
+
+@app.on_event('startup')
+async def startup():
+    global redis_cli
+    redis_cli = RedisService()
+    redis_cli.get_redis_client()
+    return redis_cli
+
+
 @app.post("/items/")
 async def create_item(item: Item):
-    item_id = max(user.items, default=0) + 1
+    global redis_cli
+    redis_cli.set_redis_key('1',100)
+    print(redis_cli.get_redis_key('1'))
+    item_id = len(items) + 1
     user.items[item_id] = item
     return {"id": item_id, "item": item}
 
@@ -32,8 +49,15 @@ async def create_item(item: Item):
 async def upload_files(files: Annotated[List[UploadFile], File(description="Upload multiple files")]):
     results = []
     for file in files:
+        content = await file.read()
+        with open(file.filename, "wb") as f:
+            f.write(content)
         results.append({"filename": file.filename, "size": len(content)})
     return {"message": "Files uploaded successfully", "files": results}
+
+
+
+
 
 @app.get("/", response_class=HTMLResponse)
 async def read_root(request: Request):
