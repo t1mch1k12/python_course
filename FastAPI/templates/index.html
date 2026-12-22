@@ -8,16 +8,19 @@
 <body>
     <h1>FastAPI CRUD</h1>
 
-    <h2>Items</h2>
-    {% if items %}
-        <ul>
-        {% for id, item in items.items() %}
-            <li>#{{ id }}: {{ item.name }}, цена {{ item.price }}</li>
-        {% endfor %}
-        </ul>
+    <h2>Пользователь: {{ user.name }}</h2>
+
+    <h3>Предметы</h3>
+    <ul>
+    {% for item in user.items %}
+        <li>
+            <strong>{{ item.name }}</strong><br>
+            ID: {{ item.id }}, цена: {{ item.price }}
+        </li>
     {% else %}
-        <p>Пока пусто. Создайте item в <a href="/docs">/docs</a>.</p>
-    {% endif %}
+        <li>Предметов пока нет. Создайте их в <a href="/docs">/docs</a>.</li>
+    {% endfor %}
+    </ul>
 
     <h2>Загрузка PNG / JPG</h2>
     <form action="/upload/" method="post" enctype="multipart/form-data">
