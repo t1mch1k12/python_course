@@ -2,6 +2,8 @@ import redis
 
 
 class RedisService:
+    VISITS_KEY = "visits"
+
     def __init__(self):
         self.connect = redis.Redis(
             host="localhost",
@@ -27,3 +29,15 @@ class RedisService:
 
     def del_redis_key(self, key):
         self.connect.delete(key)
+
+    def add_visit(self):
+        try:
+            self.connect.incr(self.VISITS_KEY)
+        except redis.RedisError:
+            pass
+
+    def get_visits(self):
+        try:
+            return int(self.get_redis_key(self.VISITS_KEY) or 0)
+        except redis.RedisError:
+            return None
